@@ -68,6 +68,7 @@ export class Monitor {
   private timer: NodeJS.Timeout | undefined;
   private states = new Map<string, StackState>();
   private since = new Map<string, number>();
+  private stacksByName = new Map<string, Stack>();
   private cycling = false;
   private cycles = 0;
   readonly intervalMs: number;
@@ -75,12 +76,15 @@ export class Monitor {
 
   constructor(
     private readonly history: History,
-    private readonly stacks: Stack[],
+    stacks: Stack[],
     opts: MonitorOptions = {},
   ) {
     this.intervalMs = opts.intervalMs ?? 60_000;
     this.pruneAfterMs = opts.pruneAfterMs ?? 7 * 24 * 3600 * 1000;
-    for (const s of stacks) this.states.set(s.name, "unknown");
+    for (const s of stacks) {
+      this.stacksByName.set(s.name, s);
+      this.states.set(s.name, "unknown");
+    }
   }
 
   static fromRegistry(history: History, opts: MonitorOptions = {}): Monitor {
@@ -113,7 +117,7 @@ export class Monitor {
     const started = Date.now();
     const events: MonitorEvent[] = [];
     try {
-      await Promise.all(this.stacks.map(async (stack) => {
+      await Promise.all([...this.stacksByName.values()].map(async (stack) => {
         const evts = await this.checkStack(stack, started);
         events.push(...evts);
       }));
@@ -135,6 +139,29 @@ export class Monitor {
       this.cycling = false;
     }
     return events;
+  }
+
+  /** Register a stack (custom or discovered) as "unknown"; picked up from the next cycle. */
+  addStack(stack: Stack): void {
+    this.stacksByName.set(stack.name, stack);
+    if (!this.states.has(stack.name)) this.states.set(stack.name, "unknown");
+  }
+
+  /** Drop a stack entirely: state, since and the registration itself. */
+  removeStack(name: string): void {
+    this.stacksByName.delete(name);
+    this.states.delete(name);
+    this.since.delete(name);
+  }
+
+  /**
+   * Check a single stack outside the normal cycle (e.g. right after an up/down action).
+   * Safe to call while cycling — it is independent and idempotent, and never trips the cycling flag.
+   */
+  async checkOne(name: string): Promise<MonitorEvent[]> {
+    const stack = this.stacksByName.get(name);
+    if (!stack) return [];
+    return this.checkStack(stack, Date.now());
   }
 
   private async checkStack(stack: Stack, ts: number): Promise<MonitorEvent[]> {

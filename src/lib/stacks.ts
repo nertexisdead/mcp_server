@@ -34,13 +34,25 @@ export interface HealthCheck {
   error?: string;
 }
 
-export async function checkHealth(url: string, timeoutMs = 5000): Promise<HealthCheck> {
+export interface HealthCheckOptions {
+  timeoutMs?: number;
+  /** "ok" (default): 2xx = alive. "any": any HTTP response = alive, only fetch failure fails. */
+  expect?: "ok" | "any";
+  /** Optional Host header added to the fetch (gateway host-routing). */
+  host?: string;
+}
+
+export async function checkHealth(url: string, opts: HealthCheckOptions = {}): Promise<HealthCheck> {
+  const { timeoutMs = 5000, expect = "ok", host } = opts;
   const started = performance.now();
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      ...(host ? { headers: { host } } : {}),
+    });
     return {
       url,
-      ok: res.ok,
+      ok: expect === "any" ? true : res.ok,
       latencyMs: Math.round(performance.now() - started),
       httpStatus: res.status,
     };
@@ -90,7 +102,12 @@ export async function stackStatus(stack: Stack): Promise<StackStatus> {
       });
   }
 
-  const health = stack.healthUrl ? await checkHealth(stack.healthUrl) : undefined;
+  const health = stack.healthUrl
+    ? await checkHealth(stack.healthUrl, {
+        expect: stack.healthExpect ?? "ok",
+        ...(stack.healthHost ? { host: stack.healthHost } : {}),
+      })
+    : undefined;
   const ports = await Promise.all((stack.ports ?? []).map((p) => tcpCheck("127.0.0.1", p, 1500)));
 
   return {

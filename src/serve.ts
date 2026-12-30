@@ -2,11 +2,13 @@
 import process from "node:process";
 import { dbPath, History } from "./lib/history.js";
 import { Monitor } from "./lib/monitor.js";
+import { loadAllStacks } from "./lib/registry.js";
 import { buildApp } from "./web/api.js";
 
 async function main(): Promise<void> {
   const history = new History();
-  const monitor = Monitor.fromRegistry(history, {
+  // Monitor generated + custom stacks (the HTTP layer serves the same merged list).
+  const monitor = new Monitor(history, loadAllStacks(history).stacks, {
     intervalMs: Number(process.env.WING_CHECK_INTERVAL_MS ?? 60_000),
   });
   monitor.start();

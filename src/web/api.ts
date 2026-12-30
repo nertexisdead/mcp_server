@@ -4,11 +4,13 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import fastifyCors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import type { History } from "../lib/history.js";
-import { machineStatus } from "../lib/machine.js";
+import { machineStatus, dockerStatus } from "../lib/machine.js";
 import type { Monitor, MonitorEvent, StackState } from "../lib/monitor.js";
-import { loadStacks, portConflicts, projectRoot, type Stack } from "../lib/registry.js";
-import { scanStackLogs } from "../lib/logscan.js";
-import { stackDown, stackStatus, stackUp } from "../lib/stacks.js";
+import { loadAllStacks, portConflicts, projectRoot, stackSchema, type Stack } from "../lib/registry.js";
+import { scanStackLogs, resolveLaravelLog, tailLines } from "../lib/logscan.js";
+import { run } from "../lib/exec.js";
+import { discoverStacks } from "../lib/discover.js";
+import { composeArgs, stackDown, stackStatus, stackUp } from "../lib/stacks.js";
 
 const DAY_MS = 24 * 3600 * 1000;
 const MACHINE_TTL_MS = 10_000;
@@ -23,6 +25,8 @@ interface StackSummaryEntry extends Omit<StackStatusData, "ports"> {
   path: string;
   composeFile?: string;
   healthUrl?: string;
+  healthExpect?: "ok" | "any";
+  healthHost?: string;
   laravelLog?: string;
   notes?: string;
   /** Declared host ports from the registry (live TcpCheck results are in portChecks). */
@@ -90,7 +94,7 @@ export async function buildApp(opts: { history?: History; monitor?: Monitor }): 
   }
 
   async function buildSummary(): Promise<SummaryPayload> {
-    const { stacks } = loadStacks();
+    const { stacks } = loadAllStacks(history);
     const snapshots = new Map(monitor?.snapshot().map((s) => [s.stack, s]));
     const [machine, entries] = await Promise.all([
       cachedMachine(),
@@ -106,6 +110,8 @@ export async function buildApp(opts: { history?: History; monitor?: Monitor }): 
             path: stack.path,
             composeFile: stack.composeFile,
             healthUrl: stack.healthUrl,
+            healthExpect: stack.healthExpect,
+            healthHost: stack.healthHost,
             laravelLog: stack.laravelLog,
             notes: stack.notes,
             ports: stack.ports,
@@ -121,7 +127,7 @@ export async function buildApp(opts: { history?: History; monitor?: Monitor }): 
   }
 
   function findStack(name: string): Stack | undefined {
-    return loadStacks().stacks.find((s) => s.name === name);
+    return loadAllStacks(history).stacks.find((s) => s.name === name);
   }
 
   // ---- routes -------------------------------------------------------------
@@ -129,6 +135,74 @@ export async function buildApp(opts: { history?: History; monitor?: Monitor }): 
   app.get("/api/ping", async () => ({ ok: true, ts: Date.now() }));
 
   app.get("/api/machine", async () => cachedMachine());
+
+  // ---- docker panel -------------------------------------------------------
+
+  interface DockerPanel {
+    version: string | null;
+    daemonRunning: boolean;
+    containers: number | null;
+    containersRunning: number | null;
+    images: number | null;
+    volumes: number | null;
+    contexts: string[];
+    error?: string;
+  }
+
+  const DOCKER_TTL_MS = 10_000;
+  let dockerCache: { at: number; data: DockerPanel } | null = null;
+  let dockerInFlight: Promise<DockerPanel> | null = null;
+
+  async function getDockerPanel(): Promise<DockerPanel> {
+    if (dockerCache && Date.now() - dockerCache.at < DOCKER_TTL_MS) return dockerCache.data;
+    if (!dockerInFlight) {
+      dockerInFlight = buildDockerPanel()
+        .then((data) => {
+          dockerCache = { at: Date.now(), data };
+          return data;
+        })
+        .finally(() => {
+          dockerInFlight = null;
+        });
+    }
+    return dockerInFlight;
+  }
+
+  async function buildDockerPanel(): Promise<DockerPanel> {
+    const info = await dockerStatus();
+    if (!info.running) {
+      return {
+        version: info.version ?? null,
+        daemonRunning: false,
+        containers: info.containers ?? null,
+        containersRunning: info.containersRunning ?? null,
+        images: null,
+        volumes: null,
+        contexts: [],
+        error: info.error ?? "docker daemon not reachable",
+      };
+    }
+    const [images, volumes, contexts] = await Promise.all([
+      run("docker", ["images", "-q"], { timeoutMs: 5_000 }),
+      run("docker", ["volume", "ls", "-q"], { timeoutMs: 5_000 }),
+      run("docker", ["context", "ls", "--format", "{{.Name}}"], { timeoutMs: 5_000 }),
+    ]);
+    const countLines = (out: string): number =>
+      out.split("\n").map((l) => l.trim()).filter(Boolean).length;
+    const names = (out: string): string[] =>
+      out.split("\n").map((l) => l.trim()).filter(Boolean);
+    return {
+      version: info.version ?? null,
+      daemonRunning: true,
+      containers: info.containers ?? null,
+      containersRunning: info.containersRunning ?? null,
+      images: images.code === 0 ? countLines(images.stdout) : null,
+      volumes: volumes.code === 0 ? countLines(volumes.stdout) : null,
+      contexts: contexts.code === 0 ? names(contexts.stdout) : [],
+    };
+  }
+
+  app.get("/api/docker", async () => getDockerPanel());
 
   app.get("/api/summary", async () => getSummary());
 
@@ -149,6 +223,8 @@ export async function buildApp(opts: { history?: History; monitor?: Monitor }): 
       path: stack.path,
       composeFile: stack.composeFile,
       healthUrl: stack.healthUrl,
+      healthExpect: stack.healthExpect,
+      healthHost: stack.healthHost,
       laravelLog: stack.laravelLog,
       notes: stack.notes,
       ports: stack.ports,
@@ -177,6 +253,66 @@ export async function buildApp(opts: { history?: History; monitor?: Monitor }): 
     });
   });
 
+  // ---- diagnostics --------------------------------------------------------
+
+  const DIAG_ERROR_RE = /ERROR|CRITICAL|ALERT|EMERGENCY|FATAL|panic|Traceback/i;
+  const DIAG_MAX_LINES = 25;
+
+  function diagnoseSummary(status: StackStatusData): string {
+    const running = status.services.filter((s) => s.state === "running").length;
+    const total = status.services.length;
+    if (!status.composeOk) {
+      const base = `compose ps failed (${running}/${total} services listed)`;
+      return status.error ? `${base}: ${status.error}` : base;
+    }
+    const parts = [`${running}/${total} services running`];
+    if (running === 0) parts.push("all containers stopped");
+    if (status.health && !status.health.ok) {
+      parts.push(`health check failing (${status.health.httpStatus ?? status.health.error ?? "no response"})`);
+    }
+    return parts.join("; ");
+  }
+
+  app.get("/api/stacks/:name/diagnostics", async (req, reply) => {
+    const { name } = req.params as { name: string };
+    const stack = findStack(name);
+    if (!stack) return reply.code(404).send({ error: `stack "${name}" not found` });
+
+    const state = monitor?.snapshot().find((s) => s.stack === name)?.state ?? "unknown";
+    if (state === "up" || state === "unknown") {
+      return { state, summary: "nothing to diagnose", lines: [] };
+    }
+
+    // degraded | down: gather what's wrong in one call.
+    const status = await stackStatus(stack);
+    const lines: Array<{ source: string; text: string }> = [];
+
+    const logs = await run("docker", composeArgs(stack, ["logs", "--tail", "40"]), {
+      cwd: stack.path,
+      timeoutMs: 20_000,
+    });
+    const out = (logs.stdout + "\n" + logs.stderr).split("\n").filter((l) => l.trim() !== "");
+    let composeLines = out;
+    if (composeLines.length > DIAG_MAX_LINES) {
+      composeLines = composeLines.filter((l) => DIAG_ERROR_RE.test(l)).slice(-DIAG_MAX_LINES);
+    }
+    for (const text of composeLines) lines.push({ source: "compose logs", text });
+
+    const laravelBase = stack.laravelLog ?? resolve(stack.path, "application/storage/logs");
+    const laravelFile = resolveLaravelLog(laravelBase);
+    if (laravelFile) {
+      try {
+        const tailed = await tailLines(laravelFile, 20);
+        const errorLines = tailed.filter((l) => DIAG_ERROR_RE.test(l)).slice(-20);
+        for (const text of errorLines) lines.push({ source: "laravel.log", text });
+      } catch {
+        // unreadable laravel log — skip it rather than fail the whole diagnosis
+      }
+    }
+
+    return { state, summary: diagnoseSummary(status), lines };
+  });
+
   app.post("/api/stacks/:name/action", async (req, reply) => {
     const { name } = req.params as { name: string };
     const stack = findStack(name);
@@ -186,7 +322,112 @@ export async function buildApp(opts: { history?: History; monitor?: Monitor }): 
     if (body.action !== "up" && body.action !== "down") {
       return reply.code(400).send({ error: `action must be "up" or "down"` });
     }
-    return body.action === "up" ? stackUp(stack) : stackDown(stack);
+    const result = body.action === "up" ? await stackUp(stack) : await stackDown(stack);
+    // Refresh the monitor state right after the action so the reported state doesn't lag a cycle.
+    if (monitor && result.ok) {
+      try {
+        await monitor.checkOne(name);
+      } catch {
+        // post-action re-check is best-effort; the action result still stands
+      }
+    }
+    return result;
+  });
+
+  // ---- custom stacks ------------------------------------------------------
+
+  app.get("/api/stacks/meta", async () => {
+    const { stacks, customNames } = loadAllStacks(history);
+    return {
+      stacks: stacks.map((s) => ({
+        name: s.name,
+        source: customNames.has(s.name) ? "custom" : "generated",
+        path: s.path,
+        composeFile: s.composeFile,
+        healthUrl: s.healthUrl,
+        healthExpect: s.healthExpect ?? "ok",
+        healthHost: s.healthHost,
+        ports: s.ports,
+        notes: s.notes,
+      })),
+    };
+  });
+
+  app.post("/api/stacks", async (req, reply) => {
+    if (!history) return reply.code(503).send({ error: "history not available" });
+    const parsed = stackSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const msg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+      return reply.code(400).send({ error: msg || "invalid stack" });
+    }
+    const stack = parsed.data;
+    if (!existsSync(stack.path)) {
+      return reply.code(400).send({ error: `path does not exist: ${stack.path}` });
+    }
+    if (findStack(stack.name)) {
+      return reply.code(409).send({ error: `stack "${stack.name}" already exists` });
+    }
+    history.addCustom(stack);
+    monitor?.addStack(stack);
+    return { ok: true, stack };
+  });
+
+  app.put("/api/stacks/:name", async (req, reply) => {
+    if (!history) return reply.code(503).send({ error: "history not available" });
+    const { name } = req.params as { name: string };
+    const merged = loadAllStacks(history);
+    const existing = merged.stacks.find((s) => s.name === name);
+    if (!existing) return reply.code(404).send({ error: `stack "${name}" not found` });
+    if (!merged.customNames.has(name)) {
+      return reply.code(403).send({ error: "generated stacks are read-only" });
+    }
+    const parsed = stackSchema.partial().safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const msg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+      return reply.code(400).send({ error: msg || "invalid patch" });
+    }
+    const patch: Partial<Stack> = { ...parsed.data };
+    delete patch.name;
+    if (patch.path !== undefined && !existsSync(patch.path)) {
+      return reply.code(400).send({ error: `path does not exist: ${patch.path}` });
+    }
+    if (!history.updateCustom(name, patch)) {
+      return reply.code(404).send({ error: `stack "${name}" not found` });
+    }
+    const updated = { ...existing, ...patch, name };
+    monitor?.addStack(updated); // refresh registration so the next cycle uses the new fields
+    return { ok: true, stack: updated };
+  });
+
+  app.delete("/api/stacks/:name", async (req, reply) => {
+    if (!history) return reply.code(503).send({ error: "history not available" });
+    const { name } = req.params as { name: string };
+    const merged = loadAllStacks(history);
+    const existing = merged.stacks.find((s) => s.name === name);
+    if (!existing) return reply.code(404).send({ error: `stack "${name}" not found` });
+    if (!merged.customNames.has(name)) {
+      return reply.code(403).send({ error: "generated stacks are read-only" });
+    }
+    history.removeCustom(name);
+    monitor?.removeStack(name); // stop monitoring the removed stack
+    return { ok: true, removed: name };
+  });
+
+  app.post("/api/stacks/discover", async () => {
+    const found = await discoverStacks();
+    const { stacks } = loadAllStacks(history);
+    const known = new Set(stacks.map((s) => s.name));
+    const added: string[] = [];
+    const skipped: string[] = [];
+    for (const st of found) {
+      if (known.has(st.name) || !history || history.addCustom(st) !== "added") {
+        skipped.push(st.name);
+        continue;
+      }
+      added.push(st.name);
+      monitor?.addStack(st);
+    }
+    return { total: found.length, added, skipped };
   });
 
   app.get("/api/incidents", async (req) => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import type { History } from "./history.js";
 
 export const stackSchema = z.object({
   name: z.string().min(1),
@@ -9,6 +10,13 @@ export const stackSchema = z.object({
   path: z.string().min(1),
   composeFile: z.string().optional(),
   healthUrl: z.string().url().optional(),
+  /**
+   * Health semantics: "ok" (default) = any 2xx counts as alive;
+   * "any" = any HTTP response counts as alive (gateways answering 404 to bare IPs), only fetch failure fails.
+   */
+  healthExpect: z.enum(["ok", "any"]).optional(),
+  /** Optional Host header sent with the health check (gateway host-routing). */
+  healthHost: z.string().optional(),
   /** Host ports this stack publishes — used for status checks and conflict detection. */
   ports: z.array(z.number().int().min(1).max(65535)).optional(),
   laravelLog: z.string().optional(),
@@ -46,6 +54,24 @@ export function getStack(name: string): Stack {
     throw new Error(`stack "${name}" not found (known stacks: ${known})`);
   }
   return found;
+}
+
+/**
+ * Generated stacks.json merged with user-defined custom stacks from history.
+ * A custom name colliding with a generated name is skipped — generated wins.
+ */
+export function loadAllStacks(history?: History): { stacks: Stack[]; customNames: Set<string> } {
+  const generated = loadStacks().stacks;
+  const customNames = new Set<string>();
+  if (!history) return { stacks: generated, customNames };
+  const generatedNames = new Set(generated.map((s) => s.name));
+  const merged = [...generated];
+  for (const custom of history.listCustom()) {
+    if (generatedNames.has(custom.name)) continue;
+    customNames.add(custom.name);
+    merged.push(custom);
+  }
+  return { stacks: merged, customNames };
 }
 
 /** Host ports claimed by more than one stack — those stacks cannot run simultaneously. */

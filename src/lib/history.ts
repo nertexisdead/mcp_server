@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { projectRoot } from "./registry.js";
+import { projectRoot, type Stack } from "./registry.js";
 
 export interface CheckRow {
   stack: string;
@@ -30,6 +30,19 @@ export interface OutboxRow {
   stack: string;
   message: string;
   sent_at: number | null;
+}
+
+export interface CustomStackRow {
+  name: string;
+  path: string;
+  compose_file: string | null;
+  health_url: string | null;
+  health_expect: string | null;
+  health_host: string | null;
+  /** JSON array of host ports, or null. */
+  ports: string | null;
+  notes: string | null;
+  created_at: number;
 }
 
 export interface UptimeSummary {
@@ -90,6 +103,17 @@ export class History {
         stack TEXT NOT NULL,
         message TEXT NOT NULL,
         sent_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS custom_stacks (
+        name TEXT PRIMARY KEY,
+        path TEXT NOT NULL,
+        compose_file TEXT,
+        health_url TEXT,
+        health_expect TEXT,
+        health_host TEXT,
+        ports TEXT,
+        notes TEXT,
+        created_at INTEGER
       );
     `);
   }
@@ -235,6 +259,88 @@ export class History {
   prune(olderThanMs: number, now = Date.now()): number {
     const res = this.db.prepare(`DELETE FROM checks WHERE ts < ?`).run(now - olderThanMs);
     return res.changes;
+  }
+
+  // ---- custom stacks -------------------------------------------------------
+
+  private rowToStack(row: CustomStackRow): Stack {
+    let ports: number[] | undefined;
+    if (row.ports) {
+      try {
+        const parsed: unknown = JSON.parse(row.ports);
+        if (Array.isArray(parsed)) ports = parsed.filter((p): p is number => typeof p === "number");
+      } catch {
+        ports = undefined;
+      }
+    }
+    return {
+      name: row.name,
+      path: row.path,
+      ...(row.compose_file ? { composeFile: row.compose_file } : {}),
+      ...(row.health_url ? { healthUrl: row.health_url } : {}),
+      ...(row.health_expect ? { healthExpect: row.health_expect as Stack["healthExpect"] } : {}),
+      ...(row.health_host ? { healthHost: row.health_host } : {}),
+      ...(ports ? { ports } : {}),
+      ...(row.notes ? { notes: row.notes } : {}),
+    };
+  }
+
+  listCustom(): Stack[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM custom_stacks ORDER BY created_at ASC, name ASC`)
+      .all() as CustomStackRow[];
+    return rows.map((row) => this.rowToStack(row));
+  }
+
+  addCustom(stack: Stack): "added" | "exists" {
+    const res = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO custom_stacks
+           (name, path, compose_file, health_url, health_expect, health_host, ports, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        stack.name,
+        stack.path,
+        stack.composeFile ?? null,
+        stack.healthUrl ?? null,
+        stack.healthExpect ?? null,
+        stack.healthHost ?? null,
+        stack.ports ? JSON.stringify(stack.ports) : null,
+        stack.notes ?? null,
+        Date.now(),
+      );
+    return res.changes > 0 ? "added" : "exists";
+  }
+
+  /** Patch only custom rows; false when the name is not a custom stack. */
+  updateCustom(name: string, patch: Partial<Stack>): boolean {
+    const exists = this.db.prepare(`SELECT name FROM custom_stacks WHERE name = ?`).get(name);
+    if (!exists) return false;
+    const sets: string[] = [];
+    const values: Array<string | number | null> = [];
+    const put = (col: string, v: string | number | null | undefined): void => {
+      if (v === undefined) return;
+      sets.push(`${col} = ?`);
+      values.push(v);
+    };
+    put("path", patch.path);
+    put("compose_file", patch.composeFile);
+    put("health_url", patch.healthUrl);
+    put("health_expect", patch.healthExpect);
+    put("health_host", patch.healthHost);
+    put("ports", patch.ports === undefined ? undefined : JSON.stringify(patch.ports));
+    put("notes", patch.notes);
+    if (sets.length > 0) {
+      values.push(name);
+      this.db.prepare(`UPDATE custom_stacks SET ${sets.join(", ")} WHERE name = ?`).run(...values);
+    }
+    return true;
+  }
+
+  removeCustom(name: string): boolean {
+    const res = this.db.prepare(`DELETE FROM custom_stacks WHERE name = ?`).run(name);
+    return res.changes > 0;
   }
 
   close(): void {

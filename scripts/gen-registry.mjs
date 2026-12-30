@@ -62,6 +62,12 @@ function detectType(base, composeText) {
   return "unknown";
 }
 
+// A traefik/caddy/nginx service in the compose file means a gateway sits in front of
+// the app: it answers with its own status (often 404 for a bare IP Host), so any HTTP
+// response proves the stack is alive. Matches top-level service keys, including
+// prefixed names like raan_esg_arm2_traefik.
+const GATEWAY_RE = /^ {2}[\w.-]*(traefik|caddy|nginx)[\w.-]*:\s*$/m;
+
 const stacks = [];
 const names = fs
   .readdirSync(WORK)
@@ -89,6 +95,9 @@ for (const dirName of names) {
     if (httpPort) {
       const suffix = httpPort === 80 ? "" : ":" + String(httpPort);
       entry.healthUrl = "http://127.0.0.1" + suffix + "/";
+      if (GATEWAY_RE.test(text) && ports.includes(httpPort)) {
+        entry.healthExpect = "any";
+      }
     }
   }
   const logsDir = base + "/application/storage/logs";

@@ -8,6 +8,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django (gen2 template)"
     },
     {
@@ -18,6 +19,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django (gen2 template)"
     },
     {
@@ -41,6 +43,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django (gen2 template)"
     },
     {
@@ -51,6 +54,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django (gen2 template)"
     },
     {
@@ -61,6 +65,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "App + Angular frontend"
     },
     {
@@ -71,6 +76,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "App + Angular frontend"
     },
     {
@@ -94,6 +100,7 @@
         8090
       ],
       "healthUrl": "http://127.0.0.1:8090/",
+      "healthExpect": "any",
       "notes": "Django + frontend (gen2 template)"
     },
     {
@@ -107,6 +114,7 @@
         8081
       ],
       "healthUrl": "http://127.0.0.1:8080/",
+      "healthExpect": "any",
       "notes": "PHP + Percona"
     },
     {
@@ -117,6 +125,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django (gen2 template)"
     },
     {
@@ -127,6 +136,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django (gen2 template)"
     },
     {
@@ -137,6 +147,7 @@
         80
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django (gen2 template)"
     },
     {
@@ -150,6 +161,7 @@
         8080
       ],
       "healthUrl": "http://127.0.0.1/",
+      "healthExpect": "any",
       "notes": "Django + celery (gen2 template)"
     }
   ]
