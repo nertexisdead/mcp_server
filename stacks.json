@@ -1,0 +1,156 @@
+{
+  "stacks": [
+    {
+      "name": "asrro_gen2",
+      "path": "/home/username/work/raan_asrro_gen2",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django (gen2 template)"
+    },
+    {
+      "name": "borderless_bank_of_benchmarks",
+      "path": "/home/username/work/raan_borderless_bank_of_benchmarks",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django (gen2 template)"
+    },
+    {
+      "name": "brics_ratings",
+      "path": "/home/username/work/raan_brics_ratings",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        5432,
+        8080,
+        8081
+      ],
+      "healthUrl": "http://127.0.0.1:8080/",
+      "laravelLog": "/home/username/work/raan_brics_ratings/application/storage/logs/laravel.log",
+      "notes": "Laravel 11"
+    },
+    {
+      "name": "brics_ratings_gen2",
+      "path": "/home/username/work/raan_brics_ratings_gen2",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django (gen2 template)"
+    },
+    {
+      "name": "crm_gen2",
+      "path": "/home/username/work/raan_crm_gen2",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django (gen2 template)"
+    },
+    {
+      "name": "db2025_mosiur",
+      "path": "/home/username/work/raan_db2025_mosiur",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "App + Angular frontend"
+    },
+    {
+      "name": "db2026_mosiur",
+      "path": "/home/username/work/raan_db2026_mosiur",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "App + Angular frontend"
+    },
+    {
+      "name": "esg_arm",
+      "path": "/home/username/work/raan_esg_arm",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        5432,
+        8080,
+        8081
+      ],
+      "healthUrl": "http://127.0.0.1:8080/",
+      "laravelLog": "/home/username/work/raan_esg_arm/application/storage/logs/laravel.log",
+      "notes": "Laravel 11"
+    },
+    {
+      "name": "esg_arm2",
+      "path": "/home/username/work/raan_esg_arm2",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        8090
+      ],
+      "healthUrl": "http://127.0.0.1:8090/",
+      "notes": "Django + frontend (gen2 template)"
+    },
+    {
+      "name": "intranet_old",
+      "path": "/home/username/work/raan_intranet_old",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        1025,
+        8025,
+        8080,
+        8081
+      ],
+      "healthUrl": "http://127.0.0.1:8080/",
+      "notes": "PHP + Percona"
+    },
+    {
+      "name": "mosiurorg",
+      "path": "/home/username/work/raan_mosiurorg",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django (gen2 template)"
+    },
+    {
+      "name": "raexrr",
+      "path": "/home/username/work/raan_raexrr",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django (gen2 template)"
+    },
+    {
+      "name": "rsr_online",
+      "path": "/home/username/work/raan_rsr_online",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django (gen2 template)"
+    },
+    {
+      "name": "rxsys",
+      "path": "/home/username/work/raan_rxsys",
+      "composeFile": "docker-compose.local.yml",
+      "ports": [
+        80,
+        5432,
+        6379,
+        8080
+      ],
+      "healthUrl": "http://127.0.0.1/",
+      "notes": "Django + celery (gen2 template)"
+    }
+  ]
+}
