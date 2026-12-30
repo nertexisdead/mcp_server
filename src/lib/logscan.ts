@@ -104,7 +104,7 @@ async function scanFileLog(
  * dated files like laravel-2026-06-29.log) resolves to its newest laravel-*.log;
  * a plain file path passes through; nothing found returns null.
  */
-function resolveLaravelLog(base: string): string | null {
+export function resolveLaravelLog(base: string): string | null {
   let s;
   try {
     s = statSync(base);
