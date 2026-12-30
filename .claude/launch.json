@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "wing-web-dev",
+      "runtimeExecutable": "wsl.exe",
+      "runtimeArgs": [
+        "-d",
+        "ubuntu",
+        "--",
+        "bash",
+        "-lc",
+        "cd /home/username/work/another/mcp_server && npx vite --host"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "wing-serve",
+      "runtimeExecutable": "wsl.exe",
+      "runtimeArgs": [
+        "-d",
+        "ubuntu",
+        "--",
+        "bash",
+        "-lc",
+        "cd /home/username/work/another/mcp_server && npm run serve"
+      ],
+      "port": 8899
+    }
+  ]
+}
