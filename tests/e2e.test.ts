@@ -20,10 +20,16 @@ function contentText(res: { content?: Array<{ type: string; text?: string }> }):
 }
 
 describe("mcp e2e (in-memory)", () => {
-  it("exposes the four tools", async () => {
+  it("exposes the five tools", async () => {
     const client = await makeClient();
     const tools = await client.listTools();
-    expect(tools.tools.map((t) => t.name).sort()).toEqual(["logs", "machine_status", "ping", "stacks"]);
+    expect(tools.tools.map((t) => t.name).sort()).toEqual([
+      "history",
+      "logs",
+      "machine_status",
+      "ping",
+      "stacks",
+    ]);
   });
 
   it("answers ping", async () => {
@@ -117,6 +123,7 @@ describe("mcp e2e (real stdio)", () => {
 
     const toolsMsg = responses.get(2);
     expect(toolsMsg?.result?.tools?.map((t) => t.name).sort()).toEqual([
+      "history",
       "logs",
       "machine_status",
       "ping",
