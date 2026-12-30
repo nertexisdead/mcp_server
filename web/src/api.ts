@@ -153,6 +153,72 @@ export interface ActionResult {
 
 export type EventKind = "cycle" | "incident_opened" | "incident_closed" | "state";
 
+export type StackSource = "generated" | "custom";
+
+export interface StackMeta {
+  name: string;
+  source: StackSource;
+  path: string;
+  composeFile: string;
+  healthUrl?: string;
+  healthExpect: "ok" | "any";
+  healthHost?: string;
+  ports: number[];
+  notes?: string;
+}
+
+export interface StacksMeta {
+  stacks: StackMeta[];
+}
+
+export interface StackPayload {
+  name: string;
+  path: string;
+  composeFile?: string;
+  healthUrl?: string;
+  healthExpect?: "ok" | "any";
+  healthHost?: string;
+  ports?: number[];
+  notes?: string;
+}
+
+export interface CreateStackResult {
+  ok: boolean;
+  stack: StackMeta;
+}
+
+export interface OkResult {
+  ok: boolean;
+}
+
+export interface DiscoverResult {
+  total: number;
+  added: string[];
+  skipped: string[];
+}
+
+export interface DockerSummary {
+  version?: string;
+  daemonRunning: boolean;
+  containers?: number;
+  containersRunning?: number;
+  images?: number;
+  volumes?: number;
+  contexts?: string[];
+  error?: string;
+}
+
+export interface DiagnosticLine {
+  source: string;
+  text: string;
+}
+
+export interface DiagnosticsResult {
+  state: StackState;
+  summary: string;
+  lines: DiagnosticLine[];
+}
+
 export interface WingEvent {
   kind: EventKind;
   ts: number;
@@ -169,6 +235,40 @@ async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function sendJson<T>(url: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // non-json body, fall through to status-based error
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string"
+        ? (data as { error: string }).error
+        : `${res.status} ${res.statusText}`;
+    throw new ApiError(msg, res.status);
+  }
+  return data as T;
+}
+
 export function fetchPing(): Promise<Ping> {
   return getJson<Ping>("/api/ping");
 }
@@ -181,8 +281,41 @@ export function fetchSummary(): Promise<Summary> {
   return getJson<Summary>("/api/summary");
 }
 
+export function fetchStackDetail(name: string, days?: 1 | 7): Promise<StackDetail> {
+  const qs = days != null ? `?days=${days}` : "";
+  return getJson<StackDetail>(`/api/stacks/${encodeURIComponent(name)}${qs}`);
+}
+
 export function fetchStack(name: string): Promise<StackDetail> {
-  return getJson<StackDetail>(`/api/stacks/${encodeURIComponent(name)}`);
+  return fetchStackDetail(name);
+}
+
+export function fetchMeta(): Promise<StacksMeta> {
+  return getJson<StacksMeta>("/api/stacks/meta");
+}
+
+export function fetchDocker(): Promise<DockerSummary> {
+  return getJson<DockerSummary>("/api/docker");
+}
+
+export function fetchDiagnostics(name: string): Promise<DiagnosticsResult> {
+  return getJson<DiagnosticsResult>(`/api/stacks/${encodeURIComponent(name)}/diagnostics`);
+}
+
+export function discoverStacks(): Promise<DiscoverResult> {
+  return sendJson<DiscoverResult>("/api/stacks/discover", "POST");
+}
+
+export function createStack(payload: StackPayload): Promise<CreateStackResult> {
+  return sendJson<CreateStackResult>("/api/stacks", "POST", payload);
+}
+
+export function updateStack(name: string, payload: StackPayload): Promise<OkResult> {
+  return sendJson<OkResult>(`/api/stacks/${encodeURIComponent(name)}`, "PUT", payload);
+}
+
+export function deleteStack(name: string): Promise<OkResult> {
+  return sendJson<OkResult>(`/api/stacks/${encodeURIComponent(name)}`, "DELETE");
 }
 
 export function fetchLogs(

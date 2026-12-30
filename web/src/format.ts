@@ -19,3 +19,10 @@ export function fmtDuration(ms: number): string {
 export function fmtMs(ms: number | null | undefined): string {
   return ms == null ? "—" : `${Math.round(ms)} ms`;
 }
+
+export function midTruncate(s: string, max = 56): string {
+  if (s.length <= max) return s;
+  const head = Math.max(8, Math.floor(max * 0.25));
+  const tail = Math.max(4, max - head - 1);
+  return `${s.slice(0, head)}…${s.slice(-tail)}`;
+}

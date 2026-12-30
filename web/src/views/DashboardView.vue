@@ -12,6 +12,7 @@ import {
 } from "../api";
 import StatTile from "../components/StatTile.vue";
 import MachinePanel from "../components/MachinePanel.vue";
+import DockerCard from "../components/DockerCard.vue";
 import StackRow from "../components/StackRow.vue";
 import IncidentList from "../components/IncidentList.vue";
 
@@ -21,6 +22,7 @@ const summary = ref<Summary | null>(null);
 const loadError = ref<string | null>(null);
 const checksByName = ref<Record<string, StackCheck[]>>({});
 const changedAt = ref<Record<string, number>>({});
+const stackFilter = ref("");
 
 let closeEvents: (() => void) | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -48,6 +50,15 @@ const conflictLines = computed(() => {
   return Object.entries(c).map(([port, names]) => {
     return `port ${port} is claimed by ${names.length} stack${names.length === 1 ? "" : "s"} — only one can run at a time: ${names.join(", ")}`;
   });
+});
+
+const filteredStacks = computed(() => {
+  const all = summary.value?.stacks ?? [];
+  const q = stackFilter.value.trim().toLowerCase();
+  if (!q) return all;
+  return all.filter((st) =>
+    `${st.name}\n${st.notes ?? st.error ?? ""}\n${st.state}`.toLowerCase().includes(q),
+  );
 });
 
 function onEvent(ev: WingEvent) {
@@ -154,13 +165,31 @@ function openStack(name: string) {
       <h2 class="sec-title">machine</h2>
       <MachinePanel :machine="summary.machine" />
 
-      <h2 class="sec-title">stacks</h2>
+      <h2 class="sec-title">docker</h2>
+      <DockerCard />
+
+      <div class="stacks-head">
+        <h2 class="sec-title">stacks</h2>
+        <input
+          v-model="stackFilter"
+          class="stack-filter"
+          type="search"
+          placeholder="filter"
+          aria-label="filter stacks by name, notes or state"
+        />
+        <span v-if="stackFilter" class="filter-count tnum">
+          {{ filteredStacks.length }} of {{ summary.stacks.length }}
+        </span>
+      </div>
       <section aria-label="stacks">
         <div v-if="summary.stacks.length === 0" class="note">
           no stacks configured — add them to stacks.json
         </div>
+        <div v-else-if="filteredStacks.length === 0" class="note">
+          no stacks match the filter
+        </div>
         <StackRow
-          v-for="st in summary.stacks"
+          v-for="st in filteredStacks"
           :key="st.name"
           :stack="st"
           :checks="checksByName[st.name] ?? []"
@@ -216,5 +245,33 @@ function openStack(name: string) {
 .monitor-note,
 .error-note {
   margin-bottom: 16px;
+}
+
+.stacks-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.stack-filter {
+  width: 180px;
+  max-width: 60%;
+  padding: 3px 2px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--ring);
+}
+
+.stack-filter::placeholder {
+  color: var(--ink-3);
+}
+
+.filter-count {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 </style>

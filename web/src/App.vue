@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
 import { fetchSummary, openEvents, type WingEvent } from "./api";
+import Toast from "./components/Toast.vue";
 
 const cycleKey = ref(0);
 const counts = ref<{ up: number; degraded: number; down: number } | null>(null);
@@ -44,6 +45,10 @@ onUnmounted(() => {
         <span class="title">wing</span>
         <span :key="cycleKey" class="pulse" aria-hidden="true"></span>
       </div>
+      <nav class="nav" aria-label="main">
+        <router-link to="/" class="nav-link">Dashboard</router-link>
+        <router-link to="/stacks" class="nav-link">Stacks</router-link>
+      </nav>
       <div v-if="counts" class="counts tnum">
         {{ counts.up }} up, {{ counts.degraded }} degraded, {{ counts.down }} down
       </div>
@@ -52,6 +57,7 @@ onUnmounted(() => {
   <main class="shell">
     <router-view />
   </main>
+  <Toast />
 </template>
 
 <style scoped>
@@ -65,7 +71,6 @@ onUnmounted(() => {
   padding: 14px 24px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
 }
 
@@ -73,6 +78,28 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.nav {
+  display: flex;
+  gap: 16px;
+  margin-left: 16px;
+}
+
+.nav-link {
+  font-size: 12px;
+  color: var(--ink-3);
+  padding: 3px 0 4px;
+  border-bottom: 2px solid transparent;
+}
+
+.nav-link:hover {
+  color: var(--ink);
+}
+
+.nav-link.router-link-exact-active {
+  color: var(--ink);
+  border-bottom-color: var(--blue);
 }
 
 .title {
@@ -97,6 +124,7 @@ onUnmounted(() => {
 .counts {
   font-size: 12px;
   color: var(--ink-2);
+  margin-left: auto;
 }
 
 .shell {

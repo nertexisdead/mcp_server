@@ -3,9 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { StackCheck, StackState } from "../api";
 import { fmtTime } from "../format";
 
-const props = defineProps<{ checks: StackCheck[]; compact?: boolean }>();
+const props = defineProps<{ checks: StackCheck[]; compact?: boolean; days?: 1 | 7 }>();
 
-const WINDOW_MS = 24 * 60 * 60 * 1000;
+const WINDOW_MS = computed(() => (props.days ?? 1) * 24 * 60 * 60 * 1000);
 const GAP = 2;
 
 const segCount = computed(() => (props.compact ? 48 : 96));
@@ -35,9 +35,10 @@ interface Bucket {
 
 const buckets = computed<Bucket[]>(() => {
   const n = segCount.value;
+  const windowMs = WINDOW_MS.value;
   const end = Date.now();
-  const start = end - WINDOW_MS;
-  const span = WINDOW_MS / n;
+  const start = end - windowMs;
+  const span = windowMs / n;
   const out: Bucket[] = Array.from({ length: n }, (_, i) => ({
     state: "missing" as const,
     count: 0,
@@ -123,7 +124,7 @@ const tipStyle = computed(() => {
       height="24"
       :viewBox="`0 0 ${width} 24`"
       role="img"
-      aria-label="uptime for the last 24 hours"
+      :aria-label="`uptime for the ${days === 7 ? 'last 7 days' : 'last 24 hours'}`"
     >
       <rect
         v-for="(b, i) in buckets"

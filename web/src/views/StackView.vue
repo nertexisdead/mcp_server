@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  fetchStack,
+  fetchDiagnostics,
+  fetchStackDetail,
   openEvents,
   stackAction,
   type ActionResult,
+  type DiagnosticsResult,
   type StackDetail,
 } from "../api";
 import StatusDot from "../components/StatusDot.vue";
@@ -14,6 +16,7 @@ import LatencyChart from "../components/LatencyChart.vue";
 import IncidentList from "../components/IncidentList.vue";
 import LogViewer from "../components/LogViewer.vue";
 import { fmtDuration } from "../format";
+import { notify } from "../toast";
 
 const props = defineProps<{ name: string }>();
 
@@ -22,24 +25,42 @@ const loadError = ref<string | null>(null);
 
 const confirmDown = ref(false);
 const acting = ref(false);
+const pendingAction = ref<"up" | "down" | null>(null);
 const actionResult = ref<ActionResult | null>(null);
+
+const days = ref<1 | 7>(1);
+const diagnostics = ref<DiagnosticsResult | null>(null);
+const diagLoading = ref(false);
+const diagError = ref<string | null>(null);
 
 let closeEvents: (() => void) | null = null;
 let confirmTimer: ReturnType<typeof setTimeout> | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let diagTimer: ReturnType<typeof setTimeout> | null = null;
 let seq = 0;
+let diagSeq = 0;
+
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
 
 async function load() {
   const id = ++seq;
   loadError.value = null;
   try {
-    const d = await fetchStack(props.name);
+    const d = await fetchStackDetail(props.name, days.value);
     if (id !== seq) return;
     detail.value = d;
   } catch (e) {
     if (id !== seq) return;
-    loadError.value = e instanceof Error ? e.message : String(e);
+    loadError.value = errText(e);
   }
+}
+
+function setDays(d: 1 | 7) {
+  if (days.value === d) return;
+  days.value = d;
+  void load();
 }
 
 function scheduleRefresh() {
@@ -65,6 +86,75 @@ const openIncidents = computed(
   () => detail.value?.incidents.filter((i) => i.closed_at == null).length ?? 0,
 );
 
+const rangeTitle = computed(() => (days.value === 7 ? "last 7 days" : "last 24 hours"));
+
+const showDiagnostics = computed(
+  () => detail.value?.state === "degraded" || detail.value?.state === "down",
+);
+
+const diagGroups = computed(() => {
+  const out: { source: string; text: string }[] = [];
+  const index = new Map<string, number>();
+  for (const line of diagnostics.value?.lines ?? []) {
+    const i = index.get(line.source);
+    if (i == null) {
+      index.set(line.source, out.length);
+      out.push({ source: line.source, text: line.text });
+    } else {
+      out[i].text += `\n${line.text}`;
+    }
+  }
+  return out;
+});
+
+function scheduleDiagnostics() {
+  if (diagTimer) clearTimeout(diagTimer);
+  diagTimer = setTimeout(() => {
+    diagTimer = null;
+    void loadDiagnostics();
+  }, 2000);
+}
+
+async function loadDiagnostics() {
+  const id = ++diagSeq;
+  diagLoading.value = true;
+  try {
+    const d = await fetchDiagnostics(props.name);
+    if (id !== diagSeq) return;
+    diagnostics.value = d;
+    diagError.value = null;
+  } catch (e) {
+    if (id !== diagSeq) return;
+    diagnostics.value = null;
+    diagError.value = errText(e);
+    notify("crit", `diagnostics failed for ${props.name}: ${diagError.value}`);
+  } finally {
+    if (id === diagSeq) diagLoading.value = false;
+  }
+}
+
+watch(
+  () => `${props.name}|${detail.value?.state ?? ""}`,
+  (key, prev) => {
+    const state = key.split("|")[1];
+    const prevState = (prev ?? "").split("|")[1];
+    if (prev != null && key.split("|")[0] !== prev.split("|")[0]) {
+      diagnostics.value = null;
+      diagError.value = null;
+    }
+    if (state === "degraded" || state === "down") {
+      if (state !== prevState) scheduleDiagnostics();
+    } else if (diagTimer) {
+      clearTimeout(diagTimer);
+      diagTimer = null;
+    }
+  },
+);
+
+function firstLine(s: string): string {
+  return s.split("\n")[0].slice(0, 160);
+}
+
 async function doAction(action: "up" | "down") {
   if (action === "down" && !confirmDown.value) {
     confirmDown.value = true;
@@ -77,17 +167,26 @@ async function doAction(action: "up" | "down") {
   if (confirmTimer) clearTimeout(confirmTimer);
   confirmDown.value = false;
   acting.value = true;
+  pendingAction.value = action;
   try {
-    actionResult.value = await stackAction(props.name, action);
+    const r = await stackAction(props.name, action);
+    actionResult.value = r;
+    if (r.ok) {
+      notify("good", `${r.action} started on ${r.stack}`);
+    } else {
+      notify("crit", `${r.action} failed on ${r.stack}: ${firstLine(r.output || "no output")}`);
+    }
   } catch (e) {
     actionResult.value = {
       stack: props.name,
       action,
       ok: false,
-      output: e instanceof Error ? e.message : String(e),
+      output: errText(e),
     };
+    notify("crit", `${action} failed on ${props.name}: ${errText(e)}`);
   } finally {
     acting.value = false;
+    pendingAction.value = null;
   }
 }
 
@@ -104,6 +203,7 @@ onBeforeUnmount(() => {
   closeEvents?.();
   if (confirmTimer) clearTimeout(confirmTimer);
   if (refreshTimer) clearTimeout(refreshTimer);
+  if (diagTimer) clearTimeout(diagTimer);
 });
 
 watch(
@@ -135,19 +235,25 @@ watch(
       </div>
 
       <div class="tiles">
-        <StatTile :value="uptimeText" label="uptime 24h" />
+        <StatTile :value="uptimeText" :label="`uptime ${days === 7 ? '7d' : '24h'}`" />
         <StatTile v-if="openIncidents > 0" :value="openIncidents" label="open incident" tone="crit" />
         <StatTile :value="detail.ports.length" label="ports" />
       </div>
 
-      <h2 class="sec-title">uptime, last 24 hours</h2>
+      <div class="sec-row">
+        <h2 class="sec-title">uptime, {{ rangeTitle }}</h2>
+        <div class="range" role="group" aria-label="time range">
+          <button type="button" class="range-btn" :class="{ on: days === 1 }" @click="setDays(1)">24h</button>
+          <button type="button" class="range-btn" :class="{ on: days === 7 }" @click="setDays(7)">7d</button>
+        </div>
+      </div>
       <div class="block">
-        <UptimeStrip :checks="detail.checks" />
+        <UptimeStrip :checks="detail.checks" :days="days" />
       </div>
 
       <h2 class="sec-title">response time, ms</h2>
       <div class="block">
-        <LatencyChart :checks="detail.checks" />
+        <LatencyChart :checks="detail.checks" :days="days" />
       </div>
 
       <h2 class="sec-title">services</h2>
@@ -175,20 +281,46 @@ watch(
         </span>
       </div>
 
+      <template v-if="showDiagnostics">
+        <h2 class="sec-title">diagnostics</h2>
+        <div class="diag">
+          <div v-if="diagLoading && !diagnostics" class="diag-empty">collecting diagnostics…</div>
+          <div v-else-if="diagError" class="diag-empty">
+            diagnostics unavailable ({{ diagError }}) — the API must be able to run compose commands
+          </div>
+          <template v-else-if="diagnostics">
+            <div class="diag-summary">{{ diagnostics.summary }}</div>
+            <div v-for="g in diagGroups" :key="g.source" class="diag-group">
+              <div class="diag-src">{{ g.source }}</div>
+              <pre class="diag-lines">{{ g.text }}</pre>
+            </div>
+            <div v-if="diagGroups.length === 0" class="diag-empty">no diagnostic output collected</div>
+          </template>
+        </div>
+      </template>
+
       <h2 class="sec-title">incidents</h2>
       <IncidentList :incidents="detail.incidents" />
 
       <h2 class="sec-title">actions</h2>
       <div class="actions">
-        <button type="button" class="btn" :disabled="acting" @click="doAction('up')">Up</button>
         <button
           type="button"
           class="btn"
-          :class="{ confirm: confirmDown }"
+          :class="{ pending: acting && pendingAction === 'up' }"
+          :disabled="acting"
+          @click="doAction('up')"
+        >
+          {{ acting && pendingAction === "up" ? "starting…" : "Up" }}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          :class="{ confirm: confirmDown, pending: acting && pendingAction === 'down' }"
           :disabled="acting"
           @click="doAction('down')"
         >
-          {{ confirmDown ? "Confirm down" : "Down" }}
+          {{ acting && pendingAction === "down" ? "stopping…" : confirmDown ? "Confirm down" : "Down" }}
         </button>
       </div>
 
@@ -340,6 +472,77 @@ watch(
   background: var(--crit);
   border-color: var(--crit);
   color: #ffffff;
+}
+
+.btn.pending {
+  color: var(--warn);
+}
+
+.sec-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.range {
+  display: inline-flex;
+}
+
+.range-btn {
+  border: 1px solid var(--ring);
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--ink-3);
+  background: transparent;
+}
+
+.range-btn + .range-btn {
+  border-left: none;
+}
+
+.range-btn.on {
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--blue);
+}
+
+.diag {
+  border: 1px solid var(--ring);
+  background: var(--surface);
+  padding: 12px 14px;
+}
+
+.diag-summary {
+  font-size: 13px;
+  color: var(--crit);
+}
+
+.diag-group {
+  margin-top: 12px;
+}
+
+.diag-src {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-bottom: 6px;
+}
+
+.diag-lines {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  background: var(--page);
+  border: 1px solid var(--ring);
+  padding: 10px 12px;
+  overflow: auto;
+  max-height: 240px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diag-empty {
+  font-size: 13px;
+  color: var(--ink-3);
 }
 
 .notice {

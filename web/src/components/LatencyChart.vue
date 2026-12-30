@@ -3,11 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { StackCheck } from "../api";
 import { fmtTime } from "../format";
 
-const props = defineProps<{ checks: StackCheck[] }>();
+const props = defineProps<{ checks: StackCheck[]; days?: 1 | 7 }>();
 
 const HEIGHT = 200;
 const M = { top: 10, right: 12, bottom: 24, left: 44 };
-const WINDOW_MS = 24 * 60 * 60 * 1000;
+const WINDOW_MS = computed(() => (props.days ?? 1) * 24 * 60 * 60 * 1000);
 const GAP_MS = 30 * 60 * 1000;
 
 const wrap = ref<HTMLElement | null>(null);
@@ -55,15 +55,16 @@ function fmtTick(ms: number): string {
 }
 
 const points = computed(() => {
+  const windowMs = WINDOW_MS.value;
   const end = Date.now();
-  const start = end - WINDOW_MS;
+  const start = end - windowMs;
   return props.checks
     .filter((c) => c.latencyMs != null && c.ts >= start && c.ts <= end)
     .sort((a, b) => a.ts - b.ts)
     .map((c) => ({
       ts: c.ts,
       ms: c.latencyMs as number,
-      x: M.left + ((c.ts - start) / WINDOW_MS) * plotW.value,
+      x: M.left + ((c.ts - start) / windowMs) * plotW.value,
       y: yOf(c.latencyMs as number),
     }));
 });
@@ -84,10 +85,11 @@ const linePath = computed(() => {
 });
 
 const xLabels = computed(() => {
+  const windowMs = WINDOW_MS.value;
   const end = Date.now();
-  const start = end - WINDOW_MS;
+  const start = end - windowMs;
   return [0, 1 / 3, 2 / 3, 1].map((f, i) => ({
-    label: fmtTime(start + f * WINDOW_MS),
+    label: fmtTime(start + f * windowMs),
     x: M.left + f * plotW.value,
     anchor: i === 0 ? "start" : i === 3 ? "end" : "middle",
   }));
@@ -130,7 +132,7 @@ const tipStyle = computed(() => {
 
 <template>
   <div ref="wrap" class="chart-wrap" @pointermove="onMove" @pointerleave="onLeave">
-    <svg :width="width" :height="HEIGHT" :viewBox="`0 0 ${width} ${HEIGHT}`" role="img" aria-label="response time, last 24 hours">
+    <svg :width="width" :height="HEIGHT" :viewBox="`0 0 ${width} ${HEIGHT}`" role="img" :aria-label="`response time, ${days === 7 ? 'last 7 days' : 'last 24 hours'}`">
       <g v-for="t in yTicks" :key="t">
         <line
           :x1="M.left"
@@ -176,7 +178,7 @@ const tipStyle = computed(() => {
       <div>{{ fmtTime(cross.pt.ts) }}</div>
       <div class="tip-ms">{{ Math.round(cross.pt.ms) }} ms</div>
     </div>
-    <div v-if="!linePath" class="empty">no latency samples in the last 24 hours</div>
+    <div v-if="!linePath" class="empty">no latency samples in the {{ days === 7 ? "last 7 days" : "last 24 hours" }}</div>
   </div>
 </template>
 
