@@ -30,7 +30,7 @@
         8081
       ],
       "healthUrl": "http://127.0.0.1:8080/",
-      "laravelLog": "/home/username/work/raan_brics_ratings/application/storage/logs/laravel.log",
+      "laravelLog": "/home/username/work/raan_brics_ratings/application/storage/logs",
       "notes": "Laravel 11"
     },
     {
@@ -83,7 +83,7 @@
         8081
       ],
       "healthUrl": "http://127.0.0.1:8080/",
-      "laravelLog": "/home/username/work/raan_esg_arm/application/storage/logs/laravel.log",
+      "laravelLog": "/home/username/work/raan_esg_arm/application/storage/logs",
       "notes": "Laravel 11"
     },
     {

@@ -1,3 +1,4 @@
+import { readdirSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { run } from "./exec.js";
@@ -98,12 +99,44 @@ async function scanFileLog(
   }
 }
 
+/**
+ * Resolve the laravel log target: a directory (Laravel daily channel writes
+ * dated files like laravel-2026-06-29.log) resolves to its newest laravel-*.log;
+ * a plain file path passes through; nothing found returns null.
+ */
+function resolveLaravelLog(base: string): string | null {
+  let s;
+  try {
+    s = statSync(base);
+  } catch {
+    return null;
+  }
+  if (!s.isDirectory()) return base;
+  const candidates = readdirSync(base)
+    .filter((f) => /^laravel.*\.log$/.test(f))
+    .map((f) => resolve(base, f));
+  if (candidates.length === 0) return null;
+  return candidates.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+}
+
 export async function scanStackLogs(stack: Stack, opts: ScanOptions = {}): Promise<LogScanResult> {
   const { lines = DEFAULT_LINES, filter, level = "error", service } = opts;
   const sources: LogSource[] = [];
 
-  const laravelPath = stack.laravelLog ?? resolve(stack.path, "application/storage/logs/laravel.log");
-  sources.push(await scanFileLog("laravel.log", laravelPath, lines, filter, level));
+  const laravelBase = stack.laravelLog ?? resolve(stack.path, "application/storage/logs");
+  const laravelFile = resolveLaravelLog(laravelBase);
+  if (laravelFile) {
+    sources.push(await scanFileLog("laravel.log", laravelFile, lines, filter, level));
+  } else {
+    sources.push({
+      source: "laravel.log",
+      path: laravelBase,
+      exists: false,
+      scannedLines: 0,
+      matchedLines: 0,
+      hits: [],
+    });
+  }
 
   const sub = ["logs", "--tail", String(lines)];
   if (service) sub.push(service);
