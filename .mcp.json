@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "wing": {
+      "command": "wsl.exe",
+      "args": [
+        "-d",
+        "ubuntu",
+        "--",
+        "node",
+        "/home/username/work/another/mcp_server/dist/index.js"
+      ]
+    }
+  }
+}
