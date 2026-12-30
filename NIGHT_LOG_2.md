@@ -71,12 +71,13 @@ PowerShell-скрипт на Windows, где прокси достижим; от
 ## Коммиты (master)
 
 ```
+6b670cc Add SQLite check history and monitor state machine
 f1189b2 Add HTTP API and serve entrypoint for the dashboard
 cd6abb0 Add MCP history tool and CLI doctor command
 419732e Add Windows Telegram relay for the alert outbox
 f30c82d Add doctor --brief and hooks integration guide
 1947af5 Add Vue dashboard: live status, uptime strips, latency charts, log viewer
-+ обновлённый README и этот журнал — ещё без коммита
+499fc28 Bump to 0.2.0; document dashboard, alerts, hooks; add night report
 ```
 
 ## Что утром (по пунктам)
@@ -87,7 +88,6 @@ f30c82d Add doctor --brief and hooks integration guide
    `powershell -File scripts\notify-outbox.ps1 -Token <токен> -ChatId <чат>` —
    с этого момента алерты идут в Telegram.
 4. Опционально: вставить снипет из docs/hooks.md в `~/.claude/settings.json`.
-5. Если дашборд понравился — щёлкнуть версию 0.1.0 → 0.2.0 в package.json; README и этот
-   журнал ждут своего коммита.
+5. Все 8 коммитов уже в master и запушены (2a7cd27..499fc28).
 
 Доброго утра (и с Новым годом), братан. Крыло теперь дежурит само — и не молчит, когда что-то ломается.
