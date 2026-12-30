@@ -29,16 +29,28 @@ export function composeArgs(stack: Stack, sub: string[]): string[] {
 export interface HealthCheck {
   url: string;
   ok: boolean;
+  latencyMs: number | null;
   httpStatus?: number;
   error?: string;
 }
 
 export async function checkHealth(url: string, timeoutMs = 5000): Promise<HealthCheck> {
+  const started = performance.now();
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-    return { url, ok: res.ok, httpStatus: res.status };
+    return {
+      url,
+      ok: res.ok,
+      latencyMs: Math.round(performance.now() - started),
+      httpStatus: res.status,
+    };
   } catch (e) {
-    return { url, ok: false, error: e instanceof Error ? e.message : String(e) };
+    return {
+      url,
+      ok: false,
+      latencyMs: null,
+      error: e instanceof Error ? e.message : String(e),
+    };
   }
 }
 
